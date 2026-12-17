@@ -717,7 +717,8 @@
         <div class="row-head">
           <h2 class="sec-title" style="margin:0">Lançamentos</h2>
           <div class="spacer"></div>
-          <button class="btn" id="importPdfBtn">Importar fatura em PDF</button>
+          <button class="btn primary" id="importPdfBtn">+ Fatura em PDF</button>
+          <button class="btn primary" id="importStmtBtn">+ Extrato em PDF</button>
           <button class="btn primary" id="addTxBtn">+ Novo lançamento</button>
         </div>
         <div class="tx-search">
@@ -866,6 +867,50 @@
             <div class="spacer"></div>
             <button type="button" class="btn" id="importCancel3">Cancelar</button>
             <button type="button" class="btn primary" id="importConfirm">Importar selecionados</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ MODAL: IMPORTAR EXTRATO EM PDF ============ -->
+    <div class="modal-backdrop" id="stmtBackdrop">
+      <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="stmtTitle">
+        <h3 id="stmtTitle">Importar extrato em PDF</h3>
+        <div id="stmtStep1">
+          <p class="small muted" style="margin:0 0 12px">Envie o arquivo PDF do extrato da sua conta bancária. As entradas viram Receitas e as saídas viram Despesas, como Conta / Pix / Débito. O arquivo é lido aqui mesmo, neste aparelho — ele não é enviado para nenhum servidor.</p>
+          <div class="field">
+            <label for="stmt-month">Mês do extrato</label>
+            <input id="stmt-month" type="month" />
+          </div>
+          <div class="field">
+            <label for="stmt-account">Nome da conta (opcional)</label>
+            <input id="stmt-account" type="text" placeholder="Ex.: Nubank, Caixa, Inter" />
+          </div>
+          <div class="field">
+            <label for="stmt-file">Arquivo PDF do extrato</label>
+            <input id="stmt-file" type="file" accept="application/pdf,.pdf" />
+          </div>
+          <p class="small muted" style="margin:0">O mês do extrato é usado para completar o ano das datas que vêm só com dia e mês. Se preencher o nome da conta, ele aparece no fim da descrição de cada lançamento, para você saber de qual conta veio. Pagamento de fatura, aplicação/resgate e transferência entre suas contas vêm desmarcados na prévia, para não contar duas vezes. Depois de ler, você confere tudo numa prévia antes de lançar.</p>
+          <div class="form-error" id="stmtError"></div>
+          <div class="modal-actions">
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="stmtCancel1">Cancelar</button>
+            <button type="button" class="btn primary" id="stmtRead">Ler extrato</button>
+          </div>
+        </div>
+        <div id="stmtStep2" hidden>
+          <p class="small muted" style="margin:0 0 8px" id="stmtSummary"></p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+            <button type="button" class="btn small" id="stmtAll">Marcar todos</button>
+            <button type="button" class="btn small" id="stmtNone">Desmarcar todos</button>
+          </div>
+          <div class="import-list" id="stmtList"></div>
+          <div class="form-error" id="stmtError2"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn" id="stmtBack">Voltar</button>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="stmtCancel2">Cancelar</button>
+            <button type="button" class="btn primary" id="stmtConfirm">Importar selecionados</button>
           </div>
         </div>
       </div>
@@ -2472,7 +2517,7 @@
           ["Saúde", ["farmacia", "drogaria", "pague menos", "raia", "drogasil", "academia", "smart fit", "jim com", "apice", "hospital", "clinica", "laboratorio", "dentista", "odonto", "imago", "anatomo"]],
           ["Transporte", ["uber", "99app", "99 ", "blablacar", "posto", "combustivel", "gasolina", "catole", "gs prime", "estacionamento", "pedagio", "sem parar", "cabify"]],
           ["Serviços", ["netflix", "spotify", "amazon prime", "prime video", "hbo", "max ", "apple com", "applecom", "melimais", "meli mais", "google one", "icloud", "disney", "globoplay", "youtube", "eduzz", "hotmart", "internet", "zaaz", "proxima", "vivo", "claro", "tim ", "oi "]],
-          ["Moradia", ["condominio", "aluguel", "energia", "enel", "cemig", "copel", "agua", "sanepar", "sabesp", "ltcortinas", "cortinas", "leroy", "madeira madeira", "mobly"]],
+          ["Moradia", ["condominio", "aluguel", "energia", "conta de luz", "conta luz", "enel", "cemig", "copel", "agua", "sanepar", "sabesp", "ltcortinas", "cortinas", "leroy", "madeira madeira", "mobly"]],
           ["Educação", ["escola", "faculdade", "universidade", "curso", "udemy", "alura", "livraria", "amazon livros", "kindle"]],
           ["Lazer", ["cinema", "cinemark", "ingresso", "ticket", "show", "teatro", "steam", "playstation", "xbox", "nintendo", "viagem", "hotel", "airbnb", "booking", "decolar", "latam", "gol ", "azul "]],
           ["Cuidados pessoais", ["salao", "barbearia", "perfumaria", "boticario", "natura", "avon", "sephora", "luannycatole", "amarelinha"]]
@@ -2785,6 +2830,367 @@
           " · <strong>" + selected.length + " selecionados</strong> · Total líquido: <strong>" + fmtBRL(total) + "</strong><br />" +
           "Confira cada item: desmarque o que não quiser lançar, corrija a data e a categoria. Valores negativos da fatura entram como Estorno. Itens iguais aos já lançados neste cartão vêm desmarcados, marcados como “Já lançado”, para não duplicar.";
       }
+
+      /* ================= Importar extrato em PDF ================= */
+      var stmtCtx = { month: "", account: "", items: [] };
+      function stmtSkipLine(line) {
+        var l = String(line || "").trim();
+        if (/^(saldo|total de entradas|total de sa[ií]das|total entradas|total sa[ií]das|limite|extrato|per[ií]odo|p[aá]gina|gerado|ouvidoria|resumo|movimenta[cç][oõ]es|entradas|sa[ií]das)\b/i.test(l)) return true;
+        if (/(saldo\s+(anterior|inicial|final|dispon[ií]vel|do\s+dia|bloqueado|em\s+conta)|total\s+de\s+(entradas|sa[ií]das))/i.test(l)) return true;
+        if (/^(ag[eê]ncia|conta|cpf|cnpj|titular|cliente|banco)\b[^:]*:/i.test(l)) return true;
+        if (/^(data|hist[oó]rico)\b.*\b(descri[cç][aã]o|hist[oó]rico|valor|documento|saldo)\b/i.test(l) && !/\d,\d{2}/.test(l)) return true;
+        var n = normDesc(l);
+        if (["nubank", "itau", "bradesco", "santander", "caixa", "banco do brasil", "inter", "banco inter", "c6 bank", "mercado pago", "picpay", "nu pagamentos"].indexOf(n) >= 0) return true;
+        return false;
+      }
+      function stmtLineDate(line, refYM) {
+        var m = line.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?![\d-])\s*[-–—:]?\s*(.*)$/);
+        if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= 31) {
+          return { date: importDateISO(Number(m[3]), Number(m[2]), Number(m[1]), refYM), rest: m[4] };
+        }
+        m = line.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d/])\s*[-–—:]?\s*(.*)$/);
+        if (m && Number(m[1]) >= 1 && Number(m[1]) <= 31 && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
+          return { date: importDateISO(Number(m[1]), Number(m[2]), m[3] ? Number(m[3]) : null, refYM), rest: m[4] };
+        }
+        var m2 = line.match(/^(\d{1,2})\s+(?:de\s+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?(?:\s+de)?(?:\s+(\d{4})(?=\s|$|[-–—:]))?\s*[-–—:]?\s*(.*)$/i);
+        if (m2 && Number(m2[1]) >= 1 && Number(m2[1]) <= 31) {
+          var year = m2[3] ? Number(m2[3]) : null;
+          var rest = m2[4];
+          if (year !== null && (year < 2000 || year > 2100)) { rest = (m2[3] + " " + rest).trim(); year = null; }
+          return { date: importDateISO(Number(m2[1]), MONTH_ABBR[m2[2].toLowerCase()], year, refYM), rest: rest };
+        }
+        return null;
+      }
+      function stmtMoneyTokens(text) {
+        var re = /(\()?\s*([+-])?\s*(?:R\$\s*)?([+-])?\s*(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?!\d)\s*(\))?\s*(-|D|C)?(?![A-Za-zÀ-ÿ])/g;
+        var tokens = [], m;
+        while ((m = re.exec(text)) !== null) {
+          var sign = 0;
+          if (m[1] && m[6]) sign = -1;
+          else if (m[2] || m[3]) sign = (m[2] === "-" || m[3] === "-") ? -1 : 1;
+          else if (m[7] === "-" || m[7] === "D") sign = -1;
+          else if (m[7] === "C") sign = 1;
+          tokens.push({ start: m.index, text: m[0], sign: sign, value: Math.abs(parseAmount(m[0])) });
+          if (m[0].length === 0) re.lastIndex++;
+        }
+        return tokens;
+      }
+      function cleanStmtDesc(s) {
+        s = String(s || "").replace(/\s+/g, " ").trim();
+        s = s.replace(/^[-–—:·•|]+\s*/, "").replace(/\s*[-–—:·•|]+$/, "");
+        s = s.replace(/^\d{3,}\s+/, "").replace(/^\d{3,}\s+/, "");
+        s = s.replace(/\s+\d{1,2}\/\d{1,2}(\/\d{2,4})?$/, "");
+        s = s.replace(/\s+\d{3,}$/, "");
+        s = s.replace(/\s+R\$$/i, "");
+        s = s.replace(/\s*[-–—:·•|]+$/, "");
+        return s.trim();
+      }
+      function stmtType(desc, sign) {
+        if (sign > 0) return "Receita";
+        if (sign < 0) return "Despesa";
+        var d = " " + normDesc(desc) + " ";
+        var incFirst = ["recebid", "estorno", "reembolso", "devolucao", "restituicao", "resgate"];
+        var i;
+        for (i = 0; i < incFirst.length; i++) { if (d.indexOf(incFirst[i]) >= 0) return "Receita"; }
+        var exp = ["pagamento", "compra", "saque", "tarifa", "enviad", "debito", "boleto", "anuidade", "fatura", "recarga", "aplicacao", "investimento", "multa", "iof", "juros pagos", "transferencia entre contas"];
+        for (i = 0; i < exp.length; i++) { if (d.indexOf(exp[i]) >= 0) return "Despesa"; }
+        var inc = ["credito", "deposito", "salario", "proventos", "rendimento", "cashback", "beneficio", "pensao", "aposentadoria", "vale alimentacao", "vale refeicao", "juros recebidos"];
+        for (i = 0; i < inc.length; i++) { if (d.indexOf(inc[i]) >= 0) return "Receita"; }
+        return "Despesa";
+      }
+      function stmtNature(desc) {
+        return /(salario|condominio|aluguel|internet|assinatura|mensalidade|academia|financiamento|prestacao|netflix|spotify|melimais|vale alimentacao|plano de saude|seguro)/.test(normDesc(desc)) ? "Fixa" : "Variável";
+      }
+      function parseStatementLines(lines, refYM) {
+        var items = [], currentDate = null, lastItem = null, appends = 0, pending = null;
+        lines.forEach(function(rawLine) {
+          var line = String(rawLine || "").replace(/[−–]/g, "-").replace(/\s+/g, " ").trim();
+          if (!line) return;
+          if (stmtSkipLine(line)) return;
+          var dl = stmtLineDate(line, refYM);
+          var rest = line, dateISO = currentDate;
+          if (dl) { dateISO = dl.date; currentDate = dl.date; rest = dl.rest; appends = 0; }
+          if (!rest) { pending = null; return; }
+          var tokens = stmtMoneyTokens(rest);
+          if (!tokens.length) {
+            if (dl) { pending = { date: dateISO, desc: rest }; return; }
+            if (lastItem && appends < 2 && rest.length >= 2 && !/^\d+$/.test(rest)) {
+              var add = cleanStmtDesc(rest);
+              if (add && lastItem.description.length + add.length <= 150) {
+                lastItem.description = (lastItem.description + " · " + add).trim();
+                appends++;
+                if (lastItem.type === "Despesa" && lastItem.category === "Outros") lastItem.category = guessCategory(lastItem.description);
+                if (lastItem.nature === "Variável") lastItem.nature = stmtNature(lastItem.description);
+              }
+            }
+            return;
+          }
+          /* Com dois ou mais valores na linha, o último costuma ser o saldo após o lançamento */
+          var tok = tokens.length >= 2 ? tokens[tokens.length - 2] : tokens[0];
+          var desc = cleanStmtDesc(rest.slice(0, tok.start));
+          if (pending && pending.date === dateISO) {
+            desc = cleanStmtDesc(pending.desc + " " + desc);
+          } else if (!desc && pending) {
+            desc = cleanStmtDesc(pending.desc);
+            dateISO = pending.date;
+          }
+          pending = null;
+          if (!desc || stmtSkipLine(desc)) return;
+          var amount = Math.round(Math.abs(tok.value) * 100) / 100;
+          if (!amount) return;
+          var type = stmtType(desc, tok.sign);
+          var item = {
+            date: dateISO || (refYM + "-01"),
+            description: desc,
+            amount: amount,
+            type: type,
+            category: type === "Receita" ? "Fonte de renda" : guessCategory(desc),
+            nature: stmtNature(desc)
+          };
+          items.push(item);
+          lastItem = item;
+          appends = 0;
+        });
+        return items;
+      }
+      /* Movimentação do próprio dinheiro: pagamento de fatura do cartão (as compras já
+         entram pela importação da fatura), aplicação/resgate em caixinha, cofrinho ou
+         poupança e transferência entre contas da mesma pessoa. Não é receita nem
+         despesa nova, então vem desmarcado na prévia (dá para remarcar). */
+      function stmtIsOwnTransfer(desc) {
+        var d = " " + normDesc(desc) + " ";
+        if (/\bfatura\b/.test(d) && /(pagamento|pgto|pagto|debito|cartao|credito)/.test(d) &&
+            !/(energia|agua|luz|internet|telefone|celular|gas|condominio|esgoto)/.test(d)) return true;
+        if (/pagamento[^]*\bcartao\b/.test(d)) return true;
+        if (/(aplicacao|resgate|caixinha|cofrinho|dinheiro guardado|poupanca|aporte|investimento)/.test(d) &&
+            !/rendimento/.test(d)) return true;
+        if (/(entre contas|mesma titularidade|propria conta|conta propria|transferencia interna)/.test(d)) return true;
+        return false;
+      }
+      function isDuplicateStmtItem(item) {
+        var nd = normDesc(item.description);
+        return state.transactions.some(function(tx) {
+          if (tx.cardId) return false;
+          if (tx.date !== item.date) return false;
+          if (Math.round((Number(tx.amount) || 0) * 100) !== Math.round(item.amount * 100)) return false;
+          if (tx.type !== item.type) return false;
+          var td = normDesc(tx.description);
+          return td === nd || (td && nd && (td.indexOf(nd) >= 0 || nd.indexOf(td) >= 0));
+        });
+      }
+      function openStmtImport() {
+        stmtCtx = { month: selectedMonth, account: "", items: [] };
+        document.getElementById("stmtError").textContent = "";
+        document.getElementById("stmtError2").textContent = "";
+        document.getElementById("stmt-file").value = "";
+        document.getElementById("stmt-account").value = "";
+        document.getElementById("stmt-month").value = selectedMonth;
+        document.getElementById("stmtStep1").hidden = false;
+        document.getElementById("stmtStep2").hidden = true;
+        document.getElementById("stmtBackdrop").classList.add("open");
+      }
+      function closeStmtImport() { document.getElementById("stmtBackdrop").classList.remove("open"); }
+      function stmtSummaryHTML() {
+        var selected = stmtCtx.items.filter(function(it) { return it.checked; });
+        var income = selected.filter(function(it) { return it.type === "Receita"; }).reduce(function(s, it) { return s + it.amount; }, 0);
+        var expense = selected.filter(function(it) { return it.type === "Despesa"; }).reduce(function(s, it) { return s + it.amount; }, 0);
+        var transfers = stmtCtx.items.filter(function(it) { return it.transfer; }).length;
+        var mp = stmtCtx.month.split("-");
+        return "Extrato" + (stmtCtx.account ? " da conta <strong>" + esc(stmtCtx.account) + "</strong>" : "") +
+          " · mês " + (mp[1] || "") + "/" + (mp[0] || "") + " · " +
+          stmtCtx.items.length + (stmtCtx.items.length === 1 ? " item encontrado" : " itens encontrados") +
+          " · <strong>" + selected.length + " selecionados</strong><br />" +
+          "Receitas: <strong>" + fmtBRL(income) + "</strong> · Despesas: <strong>" + fmtBRL(expense) + "</strong> · Líquido: <strong>" + fmtBRL(income - expense) + "</strong><br />" +
+          "Confira cada item: desmarque o que não quiser lançar e corrija o tipo (Receita ou Despesa), a data, a categoria e se é fixa ou variável. Entradas viram Receita e saídas viram Despesa, já marcadas como pagas/recebidas. Itens iguais aos já lançados vêm desmarcados, marcados como “Já lançado”, para não duplicar." +
+          (transfers ? "<br />" + (transfers === 1 ? "1 item parece" : transfers + " itens parecem") +
+            " movimentação do seu próprio dinheiro (pagamento de fatura, aplicação/resgate ou transferência entre suas contas) e " +
+            (transfers === 1 ? "vem desmarcado" : "vêm desmarcados") +
+            ", marcados como “Movimentação entre contas — confira”, para não contar duas vezes. Marque de novo se quiser lançar." : "");
+      }
+      function renderStmtPreview() {
+        document.getElementById("stmtSummary").innerHTML = stmtSummaryHTML();
+        document.getElementById("stmtList").innerHTML = stmtCtx.items.map(function(it, idx) {
+          var catOptions = CATEGORIES.map(function(c) {
+            return '<option value="' + esc(c) + '"' + (c === it.category ? " selected" : "") + '>' + esc(c) + '</option>';
+          }).join("");
+          var typeOptions = ["Receita", "Despesa"].map(function(t) {
+            return '<option value="' + t + '"' + (t === it.type ? " selected" : "") + '>' + t + '</option>';
+          }).join("");
+          var natureOptions = ["Variável", "Fixa"].map(function(n) {
+            return '<option value="' + n + '"' + (n === it.nature ? " selected" : "") + '>' + n + '</option>';
+          }).join("");
+          var isIncome = it.type === "Receita";
+          return '<div class="import-row' + (it.checked ? "" : " off") + '" data-stmt-row="' + idx + '">' +
+            '<div class="import-row-top"><input type="checkbox" data-stmt-check="' + idx + '"' + (it.checked ? " checked" : "") + ' aria-label="Importar este item" />' +
+            '<span class="idesc">' + esc(it.description) +
+            (it.duplicate ? ' <span class="chip pending">Já lançado</span>' : "") +
+            (it.transfer ? ' <span class="chip pending">Movimentação entre contas — confira</span>' : "") + '</span>' +
+            '<span class="iamount num ' + (isIncome ? "pos" : "neg") + '" data-stmt-amount="' + idx + '">' + (isIncome ? "+ " : "− ") + fmtBRL(it.amount) + '</span></div>' +
+            '<div class="import-fields">' +
+            '<label>Data<input type="date" data-stmt-date="' + idx + '" value="' + esc(it.date) + '" /></label>' +
+            '<label>Tipo<select data-stmt-type="' + idx + '">' + typeOptions + '</select></label>' +
+            '<label>Categoria<select data-stmt-cat="' + idx + '">' + catOptions + '</select></label>' +
+            '<label>Tipo de gasto<select data-stmt-nature="' + idx + '">' + natureOptions + '</select></label>' +
+            '</div></div>';
+        }).join("");
+      }
+      function readStmtFile() {
+        var errEl = document.getElementById("stmtError");
+        errEl.textContent = "";
+        var fileInput = document.getElementById("stmt-file");
+        var stmtMonth = document.getElementById("stmt-month").value;
+        var account = document.getElementById("stmt-account").value.trim();
+        if (!stmtMonth) { errEl.textContent = "Informe o mês do extrato."; return; }
+        if (!fileInput.files || !fileInput.files[0]) { errEl.textContent = "Escolha o arquivo PDF do extrato."; return; }
+        var file = fileInput.files[0];
+        if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { errEl.textContent = "O arquivo precisa ser um PDF."; return; }
+        stmtCtx.month = stmtMonth;
+        stmtCtx.account = account;
+        var btn = document.getElementById("stmtRead");
+        btn.disabled = true; btn.textContent = "Lendo o extrato…";
+        var reader = new FileReader();
+        reader.onload = function() {
+          extractPdfLines(reader.result).then(function(lines) {
+            btn.disabled = false; btn.textContent = "Ler extrato";
+            var items = parseStatementLines(lines, stmtMonth);
+            if (!items.length) {
+              errEl.textContent = "Não encontrei lançamentos neste PDF. Confira se é o extrato detalhado da conta (com a lista de movimentações e valores) e tente de novo.";
+              return;
+            }
+            items.forEach(function(it) {
+              it.transfer = stmtIsOwnTransfer(it.description);
+              if (account) it.description = it.description + " · " + account;
+              it.duplicate = isDuplicateStmtItem(it);
+              it.checked = !it.duplicate && !it.transfer;
+            });
+            stmtCtx.items = items;
+            document.getElementById("stmtStep1").hidden = true;
+            document.getElementById("stmtStep2").hidden = false;
+            renderStmtPreview();
+          }).catch(function(e) {
+            btn.disabled = false; btn.textContent = "Ler extrato";
+            if (e && e.name === "PasswordException") errEl.textContent = "Este PDF está protegido por senha. Envie o extrato sem senha para conseguir importar.";
+            else if (e && e.message === "nopdfjs") errEl.textContent = "Não foi possível carregar o leitor de PDF. Confira sua conexão e tente de novo.";
+            else errEl.textContent = "Não foi possível ler este PDF. Confira se o arquivo não está corrompido e tente de novo.";
+          });
+        };
+        reader.onerror = function() {
+          btn.disabled = false; btn.textContent = "Ler extrato";
+          errEl.textContent = "Não foi possível abrir o arquivo. Nada foi alterado.";
+        };
+        reader.readAsArrayBuffer(file);
+      }
+      function confirmStmtImport() {
+        var errEl = document.getElementById("stmtError2");
+        errEl.textContent = "";
+        var chosen = [];
+        stmtCtx.items.forEach(function(it, idx) {
+          var check = document.querySelector('[data-stmt-check="' + idx + '"]');
+          if (!check || !check.checked) return;
+          var dateEl = document.querySelector('[data-stmt-date="' + idx + '"]');
+          var typeEl = document.querySelector('[data-stmt-type="' + idx + '"]');
+          var catEl = document.querySelector('[data-stmt-cat="' + idx + '"]');
+          var natureEl = document.querySelector('[data-stmt-nature="' + idx + '"]');
+          chosen.push({
+            item: it,
+            date: dateEl ? dateEl.value : it.date,
+            type: typeEl ? typeEl.value : it.type,
+            category: catEl ? catEl.value : it.category,
+            nature: natureEl ? natureEl.value : it.nature
+          });
+        });
+        if (!chosen.length) { errEl.textContent = "Marque pelo menos um item para importar."; return; }
+        for (var i = 0; i < chosen.length; i++) {
+          if (!chosen[i].date) { errEl.textContent = "Um dos itens marcados está sem data. Corrija a data ou desmarque o item."; return; }
+        }
+        chosen.forEach(function(ch) {
+          state.transactions.push({
+            id: uid(),
+            createdAt: Date.now(),
+            description: ch.item.description,
+            type: ch.type,
+            amount: ch.item.amount,
+            category: ch.category,
+            nature: ch.nature,
+            date: ch.date,
+            paymentMethod: "Conta / Pix / Débito",
+            cardId: null,
+            installment: "",
+            invoiceMonth: null,
+            paid: true
+          });
+        });
+        save();
+        closeStmtImport();
+        renderAll();
+        toast(chosen.length === 1 ? "1 lançamento importado do extrato." : chosen.length + " lançamentos importados do extrato.");
+      }
+      document.getElementById("importStmtBtn").addEventListener("click", openStmtImport);
+      document.getElementById("stmtRead").addEventListener("click", readStmtFile);
+      document.getElementById("stmtConfirm").addEventListener("click", confirmStmtImport);
+      ["stmtCancel1", "stmtCancel2"].forEach(function(id) {
+        document.getElementById(id).addEventListener("click", closeStmtImport);
+      });
+      document.getElementById("stmtBack").addEventListener("click", function() {
+        document.getElementById("stmtStep2").hidden = true;
+        document.getElementById("stmtStep1").hidden = false;
+      });
+      document.getElementById("stmtBackdrop").addEventListener("click", function(e) { if (e.target === this) closeStmtImport(); });
+      function syncStmtChecks() {
+        stmtCtx.items.forEach(function(it, idx) {
+          var dateEl = document.querySelector('[data-stmt-date="' + idx + '"]');
+          var typeEl = document.querySelector('[data-stmt-type="' + idx + '"]');
+          var catEl = document.querySelector('[data-stmt-cat="' + idx + '"]');
+          var natureEl = document.querySelector('[data-stmt-nature="' + idx + '"]');
+          if (dateEl) it.date = dateEl.value || it.date;
+          if (typeEl) it.type = typeEl.value;
+          if (catEl) it.category = catEl.value;
+          if (natureEl) it.nature = natureEl.value;
+        });
+        renderStmtPreview();
+      }
+      document.getElementById("stmtAll").addEventListener("click", function() {
+        stmtCtx.items.forEach(function(it) { it.checked = true; });
+        syncStmtChecks();
+      });
+      document.getElementById("stmtNone").addEventListener("click", function() {
+        stmtCtx.items.forEach(function(it) { it.checked = false; });
+        syncStmtChecks();
+      });
+      document.getElementById("stmtList").addEventListener("change", function(e) {
+        var check = e.target.closest("[data-stmt-check]");
+        if (check) {
+          var cidx = Number(check.getAttribute("data-stmt-check"));
+          stmtCtx.items[cidx].checked = check.checked;
+          var row = check.closest("[data-stmt-row]");
+          if (row) row.classList.toggle("off", !check.checked);
+          document.getElementById("stmtSummary").innerHTML = stmtSummaryHTML();
+          return;
+        }
+        var typeEl = e.target.closest("[data-stmt-type]");
+        if (typeEl) {
+          var tidx = Number(typeEl.getAttribute("data-stmt-type"));
+          var item = stmtCtx.items[tidx];
+          item.type = typeEl.value;
+          var catEl = document.querySelector('[data-stmt-cat="' + tidx + '"]');
+          if (item.type === "Receita") { item.category = "Fonte de renda"; }
+          else if (item.category === "Fonte de renda") { item.category = guessCategory(item.description); }
+          if (catEl) catEl.value = item.category;
+          var amountEl = document.querySelector('[data-stmt-amount="' + tidx + '"]');
+          if (amountEl) {
+            amountEl.className = "iamount num " + (item.type === "Receita" ? "pos" : "neg");
+            amountEl.textContent = (item.type === "Receita" ? "+ " : "− ") + fmtBRL(item.amount);
+          }
+          document.getElementById("stmtSummary").innerHTML = stmtSummaryHTML();
+          return;
+        }
+        var dateEl = e.target.closest("[data-stmt-date]");
+        if (dateEl) { stmtCtx.items[Number(dateEl.getAttribute("data-stmt-date"))].date = dateEl.value; return; }
+        var catEl2 = e.target.closest("[data-stmt-cat]");
+        if (catEl2) { stmtCtx.items[Number(catEl2.getAttribute("data-stmt-cat"))].category = catEl2.value; return; }
+        var natureEl = e.target.closest("[data-stmt-nature]");
+        if (natureEl) { stmtCtx.items[Number(natureEl.getAttribute("data-stmt-nature"))].nature = natureEl.value; }
+      });
 
       /* ================= Navegação e eventos ================= */
       function goToTab(name) {
